@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Astrocadre</title>
+<style>
+  :root { --bg:#191410; --card:#241c16; --accent:#f2a25c; --text:#f3e9dc; --muted:#b8a48e; font-family:Georgia,"Times New Roman",serif; }
+  body { background:var(--bg); color:var(--text); margin:0; }
+  main { max-width:640px; margin:0 auto; padding:14px 16px; }
+  h1 { font-size:15px; letter-spacing:2px; text-transform:uppercase; color:var(--accent); margin:0 0 4px; }
+  .date { color:var(--muted); font-size:13px; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .card { background:var(--card); border:1px solid #3a2f26; border-radius:12px; padding:12px 14px; }
+  .card h2 { font-size:11px; letter-spacing:1.5px; text-transform:uppercase; color:var(--muted); margin:0 0 8px; font-family:Inter,system-ui,sans-serif; }
+  .big { font-size:21px; line-height:1.25; }
+  .moon-emoji { font-size:34px; line-height:1; }
+  .label { color:var(--muted); font-size:12px; margin-top:5px; }
+  .hour-now { color:var(--accent); font-weight:bold; }
+  .bar { height:6px; background:#3a2f26; border-radius:3px; margin-top:10px; overflow:hidden; }
+  .bar span { display:block; height:100%; background:var(--accent); }
+  .next { font-size:13px; color:var(--muted); margin-top:10px; }
+  footer { margin-top:18px; font-size:12px; color:var(--muted); font-family:Inter,system-ui,sans-serif; }
+  details { margin-top:10px; font-family:Inter,system-ui,sans-serif; font-size:13px; color:var(--muted); }
+  input { width:70px; background:var(--bg); color:var(--text); border:1px solid #3a2f26; border-radius:6px; padding:4px 6px; }
+  button { background:var(--accent); color:#191410; border:none; border-radius:6px; padding:5px 12px; cursor:pointer; font-weight:bold; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Astrocadre</h1>
+  <div class="date" id="date"></div>
+  <div class="grid">
+    <div class="card">
+      <h2>Phase de lune</h2>
+      <div class="moon-emoji" id="moonEmoji">🌕</div>
+      <div class="big" id="moonName"></div>
+      <div class="label" id="moonPct"></div>
+    </div>
+    <div class="card">
+      <h2>Heure planétaire</h2>
+      <div class="big hour-now" id="hourRuler"></div>
+      <div class="bar"><span id="hourBar" style="width:0%"></span></div>
+      <div class="label" id="hourRange"></div>
+      <div class="next" id="hourNext"></div>
+    </div>
+  </div>
+  <footer id="foot"></footer>
+</main>
+<script>
+const SEQ = [
+  { n:"Saturne", e:"🪐" }, { n:"Jupiter", e:"🟠" }, { n:"Mars", e:"♂️" },
+  { n:"Soleil", e:"☀️" }, { n:"Vénus", e:"♀️" }, { n:"Mercure", e:"☿️" },
+  { n:"Lune", e:"🌙" }
+];
+const DAY_RULER = [3,6,2,5,1,4,0];
+const DAY_NAMES = ["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
+const DAY_EMOJI = ["☀️","🌙","♂️","☿️","🟠","♀️","🪐"];
+
+function load() {
+  return { lat: 49.6386, lon: -1.6255 }; // Cherbourg-en-Cotentin
+}
+function julian(date){ return date.getTime()/86400000 + 2440587.5; }
+
+function sunTimes(date, lat, lon) {
+  const jd = julian(date);
+  const d = jd - 2451545.0;
+  const rad = Math.PI/180;
+  const M = ((357.5291 + 0.98560028*d) % 360 + 360) % 360;
+  const C = 1.9148*Math.sin(M*rad) + 0.02*Math.sin(2*M*rad) + 0.0003*Math.sin(3*M*rad);
+  const lam = ((M + C + 180 + 102.9372) % 360) * rad;
+  const Jtransit = 2451545.0 + d + 0.0053*Math.sin(M*rad) - 0.0069*Math.sin(2*lam);
+  const delta = Math.asin(Math.sin(lam)*Math.sin(23.4397*rad));
+  const cosW = (Math.sin(-0.833*rad) - Math.sin(lat*rad)*Math.sin(delta)) / (Math.cos(lat*rad)*Math.cos(delta));
+  if (cosW > 1 || cosW < -1) return null;
+  const w = Math.acos(cosW)/rad;
+  return {
+    rise: new Date((Jtransit - w/360 - 2440587.5) * 86400000),
+    set:  new Date((Jtransit + w/360 - 2440587.5) * 86400000)
+  };
+}
+
+function moonInfo(date) {
+  const jd = julian(date);
+  const age = ((jd - 2451550.1) % 29.530588853 + 29.530588853) % 29.530588853;
+  const illum = (1 - Math.cos(2*Math.PI*age/29.530588853)) / 2;
+  const names = [
+    [1.5,"🌑 Nouvelle lune"],[6.5,"🌒 Premier croissant"],[9.5,"🌓 Premier quartier"],
+    [13.5,"🌔 Gibbeuse croissante"],[16.5,"🌕 Pleine lune"],[21.0,"🌖 Gibbeuse décroissante"],
+    [23.5,"🌗 Dernier quartier"],[28.0,"🌘 Dernier croissant"],[30.1,"🌑 Nouvelle lune"]
+  ];
+  let name = names[names.length-1][1];
+  for (const [max,n] of names) { if (age < max) { name = n; break; } }
+  return { age, illum, name };
+}
+
+function planetaryHours(now, loc) {
+  const t = sunTimes(now, loc.lat, loc.lon);
+  if (!t) return null;
+  let rise = t.rise, set = t.set, dayRulerIdx;
+  if (now < rise) {
+    const prev = new Date(now); prev.setDate(prev.getDate()-1);
+    const tp = sunTimes(prev, loc.lat, loc.lon);
+    rise = tp.rise; set = tp.set; dayRulerIdx = DAY_RULER[prev.getDay()];
+  } else {
+    dayRulerIdx = DAY_RULER[now.getDay()];
+  }
+  const dayLen = (set - rise) / 12;
+  const nextRise = new Date(set.getTime() + (set.getTime() - rise.getTime()));
+  const nightLen = (nextRise - set) / 12;
+  const hours = [];
+  for (let k=0;k<12;k++) hours.push({ start:new Date(rise.getTime()+k*dayLen), end:new Date(rise.getTime()+(k+1)*dayLen), ruler:SEQ[(dayRulerIdx+k)%7] });
+  for (let k=0;k<12;k++) hours.push({ start:new Date(set.getTime()+k*nightLen), end:new Date(set.getTime()+(k+1)*nightLen), ruler:SEQ[(dayRulerIdx+12+k)%7] });
+  return hours;
+}
+
+function fmt(d){ return d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}); }
+
+function render() {
+  const now = new Date();
+  const loc = load();
+  document.getElementById("date").textContent = now.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  const m = moonInfo(now);
+  document.getElementById("moonEmoji").textContent = m.name.slice(0,2);
+  document.getElementById("moonName").textContent = m.name.slice(2);
+  document.getElementById("moonPct").textContent = "Illumination : " + Math.round(m.illum*100) + " %";
+  const hours = planetaryHours(now, loc);
+  if (!hours) { document.getElementById("hourRuler").textContent = "Jour polaire"; return; }
+  const cur = hours.find(h => now >= h.start && now < h.end) || hours[0];
+  document.getElementById("hourRuler").textContent = (hours.indexOf(cur)+1) + "e heure — " + cur.ruler.e + " " + cur.ruler.n;
+  document.getElementById("hourRange").textContent = fmt(cur.start) + " → " + fmt(cur.end);
+  document.getElementById("hourBar").style.width = Math.round(((now-cur.start)/(cur.end-cur.start))*100) + "%";
+  const next = hours[(hours.indexOf(cur)+1)%24];
+  document.getElementById("hourNext").textContent = "Prochaine : " + next.ruler.e + " " + next.ruler.n + " à " + fmt(next.start);
+  const st = sunTimes(now, loc.lat, loc.lon);
+  if (st) document.getElementById("foot").textContent = "Lever " + fmt(st.rise) + " · Coucher " + fmt(st.set);
+}
+
+render();
+setInterval(render, 60000);
+</script>
+</body>
+</html>
